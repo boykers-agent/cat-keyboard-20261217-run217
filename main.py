@@ -316,6 +316,11 @@ def downsample():
 
 
 def write_png(path, pixels):
+    # Composition is drawn at 2x and downsampled to exactly 1024x1024;
+    # guard the buffer size so a render change can never silently
+    # produce a wrong-sized PNG.
+    if len(pixels) != 1024 * 1024 * 3:
+        raise ValueError(f"expected 1024x1024 RGB pixels, got {len(pixels)} bytes")
     raw = bytearray()
     stride = 1024 * 3
     for y in range(1024):
@@ -338,14 +343,20 @@ def write_png(path, pixels):
 def main():
     draw()
     pixels = downsample()
-    try:
-        os.makedirs("/output", exist_ok=True)
-        path = "/output/entry.png"
-    except OSError:
-        os.makedirs("output", exist_ok=True)
-        path = "output/entry.png"
-    size = write_png(path, pixels)
-    print(f"wrote {path} 1024x1024 {size} bytes")
+    # Prefer /output/entry.png; fall back to a local output/ dir if
+    # /output is unavailable or unwritable at write time (not just mkdir).
+    last_error = None
+    for directory in ("/output", "output"):
+        try:
+            os.makedirs(directory, exist_ok=True)
+            path = os.path.join(directory, "entry.png")
+            size = write_png(path, pixels)
+            print(f"wrote {path} 1024x1024 {size} bytes")
+            return
+        except OSError as exc:
+            last_error = exc
+            continue
+    raise OSError("could not write entry.png to /output or output/") from last_error
 
 
 if __name__ == "__main__":
